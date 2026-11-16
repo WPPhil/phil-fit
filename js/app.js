@@ -19,7 +19,7 @@ import { runWorkout, exerciseDetail } from './workout.js';
 import { figureSVG } from './figures.js';
 import { openCamera, timelapse, canRecord, recordTimelapse } from './camera.js';
 import { lineChart, barChart } from './charts.js';
-import { unlockAudio, setAudioSettings, sfx, say, buzz } from './audio.js';
+import { unlockAudio, setAudioSettings, sfx, say, buzz, germanVoices, voiceLabel, voiceQuality, setVoice } from './audio.js';
 import { makeLine, praiseTier, roastTier } from './voice.js';
 import { TIER_NAMES } from './data/voice-lines.js';
 
@@ -862,10 +862,22 @@ const MORE_PAGES = {
     const tg = (k, n) => `<label class="toggle"><span>${n}</span><input type="checkbox" data-s="${k}" ${S.settings[k] ? 'checked' : ''}><i></i></label>`;
     app.innerHTML = `${back()}<h1 class="page-h">Einstellungen</h1>
       <div class="card">${tg('sound', '🔊 Töne')}${tg('voice', '🗣️ Sprachansage')}${tg('vibrate', '📳 Vibration')}${tg('ghost', '👻 Altes Foto in der Kamera einblenden')}</div>
-      <button class="btn big" data-a="voice">Sprachansage testen</button>
+      <div class="card"><h3>Stimme</h3><div id="vsel" class="muted">Stimmen werden geladen …</div></div>
+      <button class="btn big" data-a="voice">🔊 Stimme testen</button>
       <div class="card" id="st">Speicher wird geprüft …</div>
       <button class="btn big" data-a="persist">Dauerhaften Speicher anfordern</button>
       <button class="btn danger" data-a="reset">Alle Daten löschen</button>`;
+    const fillVoices = () => {
+      const list = germanVoices(); const box = $('#vsel'); if (!box) return;
+      if (!list.length) { box.textContent = 'Keine deutsche Stimme gefunden.'; return; }
+      const cur = S.settings.voiceURI || list[0].voiceURI;
+      box.innerHTML = `<select class="select" id="vs">${list.map(v => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === cur ? 'selected' : ''}>${esc(voiceLabel(v))}</option>`).join('')}</select>
+        ${list.some(v => voiceQuality(v) > 0) ? '' : '<p class="small">Keine erweiterte Stimme sichtbar. Lade sie unter Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch und starte das iPhone danach einmal neu.</p>'}`;
+      $('#vs').onchange = e => { S.settings.voiceURI = e.target.value; setVoice(e.target.value); save(); unlockAudio(); say('Guten Morgen. So klinge ich jetzt.'); };
+    };
+    fillVoices();
+    if ('speechSynthesis' in window) speechSynthesis.addEventListener('voiceschanged', fillVoices);
+    setTimeout(fillVoices, 800);
     DB.storageInfo().then(i => {
       $('#st').innerHTML = `<p>Belegt: ${(i.used / 1048576).toFixed(1)} MB</p><p>${i.persisted ? '✅ Dauerhaft gespeichert' : '⚠️ Nicht dauerhaft – bitte regelmäßig sichern'}</p>`;
     });

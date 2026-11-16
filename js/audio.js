@@ -6,7 +6,7 @@
 let ctx = null;
 let settings = { sound: true, voice: true, vibrate: true };
 
-export function setAudioSettings(s) { settings = Object.assign(settings, s); }
+export function setAudioSettings(s) { settings = Object.assign(settings, s); if (typeof pickVoice === 'function') pickVoice(); }
 
 /** iOS gibt Audio erst nach einer Berührung frei – beim ersten Tipp aufrufen */
 export function unlockAudio() {
@@ -54,12 +54,30 @@ export function buzz(pattern = 30) {
 
 /* ---------- Sprachansage auf Deutsch ---------- */
 let germanVoice = null;
-function pickVoice() {
-  if (!('speechSynthesis' in window)) return;
-  const v = speechSynthesis.getVoices();
-  germanVoice = v.find(x => x.lang === 'de-DE' && /Anna|Helena|Markus|Yannick|Petra/i.test(x.name)) ||
-    v.find(x => x.lang && x.lang.startsWith('de')) || null;
+/** Qualität einer Stimme: Premium > Erweitert > Standard */
+export function voiceQuality(v) {
+  const id = `${v.voiceURI} ${v.name}`.toLowerCase();
+  if (/premium/.test(id)) return 2;
+  if (/enhanced|erweitert/.test(id)) return 1;
+  return 0;
 }
+export function voiceLabel(v) {
+  const q = ['', ' · Erweitert', ' · Premium'][voiceQuality(v)];
+  return `${v.name.replace(/\s*\((Enhanced|Erweitert|Premium)\)/i, '')}${q}`;
+}
+/** Alle deutschen Stimmen, beste zuerst */
+export function germanVoices() {
+  if (!('speechSynthesis' in window)) return [];
+  return speechSynthesis.getVoices()
+    .filter(x => x.lang && x.lang.toLowerCase().startsWith('de'))
+    .sort((a, b) => voiceQuality(b) - voiceQuality(a) || a.name.localeCompare(b.name));
+}
+function pickVoice() {
+  const list = germanVoices();
+  // 1. vom Nutzer gewählte Stimme, 2. beste verfügbare Stimme
+  germanVoice = list.find(x => x.voiceURI === settings.voiceURI) || list[0] || null;
+}
+export function setVoice(uri) { settings.voiceURI = uri; pickVoice(); }
 if ('speechSynthesis' in window) {
   pickVoice();
   speechSynthesis.onvoiceschanged = pickVoice;
@@ -71,7 +89,8 @@ export function say(text, opts = {}) {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'de-DE'; u.rate = opts.rate || 1.05; u.pitch = opts.pitch || 1;
-    if (germanVoice) u.voice = germanVoice;
+    if (!germanVoice) pickVoice();
+    if (germanVoice) { u.voice = germanVoice; u.lang = germanVoice.lang; }
     speechSynthesis.speak(u);
   } catch (e) { /* ignorieren */ }
 }
