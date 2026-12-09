@@ -71,9 +71,9 @@ export const WATER_GOAL = 8;     // Gläser à 250 ml
 
 /* ---------- Wochen-Quests (3 pro Woche) ---------- */
 export const QUEST_POOL = [
-  { id: 'ontime3', name: '3× pünktlich trainieren', goal: 3, xp: 80, icon: '⏰' },
-  { id: 'ontime5', name: '5× pünktlich trainieren', goal: 5, xp: 150, icon: '🏆' },
-  { id: 'ontime7', name: '7× pünktlich trainieren', goal: 7, xp: 250, icon: '💎' },
+  { id: 'ontime3', name: '3× trainieren', goal: 3, xp: 80, icon: '⏰' },
+  { id: 'ontime5', name: '5× trainieren', goal: 5, xp: 150, icon: '🏆' },
+  { id: 'ontime7', name: 'Jeden Tag trainieren', goal: 7, xp: 250, icon: '💎' },
   { id: 'water5', name: 'An 5 Tagen Wasserziel', goal: 5, xp: 60, icon: '💧' },
   { id: 'protein4', name: 'An 4 Tagen Proteinziel', goal: 4, xp: 60, icon: '🥚' },
   { id: 'mobility2', name: 'Beide Mobility-Tage am Wochenende', goal: 2, xp: 60, icon: '🧘' },
@@ -94,7 +94,7 @@ export const BADGES = [
   { id: 'streak15', icon: '🌋', name: 'Vulkan', desc: '15 Tage Streak' },
   { id: 'streak30', icon: '☄️', name: 'Komet', desc: '30 Tage Streak' },
   { id: 'early', icon: '🐦', name: 'Frühaufsteher', desc: 'Vor 6:40 Uhr gestartet' },
-  { id: 'perfect', icon: '💎', name: 'Perfekte Woche', desc: '7× pünktlich in einer Woche' },
+  { id: 'perfect', icon: '💎', name: 'Perfekte Woche', desc: '7 Tage in einer Woche trainiert' },
   { id: 'boss1', icon: '👹', name: 'Boss-Bezwinger', desc: 'Ersten Boss besiegt' },
   { id: 'boss5', icon: '🐉', name: 'Drachentöter', desc: '5 Bosse besiegt' },
   { id: 's10', icon: '💪', name: 'Zehner', desc: '10 Trainings' },
@@ -138,7 +138,7 @@ export const FUN_FACTS = [
 export const SETUP_STEPS = [
   { title: 'App in Safari öffnen', text: 'Öffne die Adresse deiner App (z. B. https://deinname.github.io/phil-fit/) in Safari. Nicht in Chrome, nur Safari kann die App richtig installieren.' },
   { title: 'Zum Home-Bildschirm', text: 'Tippe unten auf das Teilen-Symbol (Quadrat mit Pfeil). Wähle „Zum Home-Bildschirm" und tippe auf „Hinzufügen". Ab jetzt immer über dieses Icon öffnen.' },
-  { title: 'Wecker stellen', text: 'Uhr-App → Wecker → „+". Zeit 6:30, Wiederholen: Täglich, Name „Phil Fit". Sichern.' },
+  { title: 'Wecker stellen', text: 'Optional als Erinnerung: Uhr-App → Wecker → „+". Zeit nach Wunsch, Wiederholen: Täglich, Name „Phil Fit". Sichern.' },
   { title: 'Automation anlegen', text: 'Kurzbefehle-App → unten „Automation" → „+" (bzw. „Neue Automation"). Wähle „Wecker" → „Wird ausgeschaltet" → deinen Wecker „Phil Fit" auswählen. Stelle „Sofort ausführen" ein.' },
   { title: 'Aktion „App öffnen"', text: 'Tippe auf „Neue leere Automation" bzw. „Aktion hinzufügen". Suche „App öffnen" und wähle „Phil Fit". Erscheint die Web-App dort nicht, nimm die Aktion „URL öffnen" mit deiner App-Adresse (siehe Hinweis unten).' },
   { title: 'Testen', text: 'Stell einen Testwecker auf in 2 Minuten, schalte ihn aus und prüfe, ob die App aufgeht. Den Testwecker danach löschen.' },

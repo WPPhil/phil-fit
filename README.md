@@ -46,16 +46,15 @@ Alternative: Netlify Drop (app.netlify.com/drop) – Ordner ins Browserfenster z
 1. Adresse in **Safari** öffnen.
 2. Teilen-Symbol → „Zum Home-Bildschirm" → „Hinzufügen".
 3. Ab jetzt nur noch über das Icon öffnen.
-4. In der App unter **Mehr → iPhone einrichten** steht die Anleitung für Wecker 6:30 + Kurzbefehle-Automation.
+4. In der App unter **Mehr → iPhone einrichten** steht die Anleitung für Wecker + Kurzbefehle-Automation (optional).
 
 Wichtig: Safari und die Home-Bildschirm-App haben getrennte Speicher. Wenn die Automation nur Safari öffnen kann, nutze überall dieselbe Variante oder übertrage Daten per Export/Import.
 
 ## Annahmen
 
 - Training an 7 Tagen: Mo–Fr Kraft & Haltung (15–20 Min), Sa + So Mobility & Dehnen (ca. 12 Min). Freitag ist Boss-Tag.
-- Am Wochenende gelten dieselben Regeln: Zeitfenster 6:30–7:00, Foto-Pflicht, ein ausgefallener Tag bricht den Streak.
+- Der ganze Tag zählt: Wann trainiert wird, ist egal. Foto-Pflicht, ein ausgefallener Tag bricht den Streak.
 - Ausrichtung auf ein nach vorn gekipptes Becken: Becken aufrichten im Aufwärmen, Hüftbeuger jeden Tag dehnen, Po und Bauch kräftigen, Superman nicht mehr in der Steigerung.
-- Start vor 6:30 zählt ebenfalls als pünktlich. Ab 7:01 halbe Punkte.
 - Das allererste Training ist der Einstufungstest (auch wenn du mitten in der Woche startest).
 - Das Foto muss am selben Tag gemacht werden, sonst verfällt das Training.
 - Ab Schmerzwert 5 wird eine Übung, die diesen Bereich belastet, gegen eine sanftere getauscht. Ab 8 schlägt die App Mobilisation vor (zählt dann als Training).

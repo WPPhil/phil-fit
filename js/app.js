@@ -144,10 +144,9 @@ function onboarding(step) {
       <button class="btn primary big" data-n="2">Verstanden</button></div>`,
     () => `<div class="onb"><h1>So läuft's</h1>
       <ul class="rules">
-        <li><b>⏰ Täglich</b><span>Start zwischen 6:30 und 7:00 = volle Punkte</span></li>
+        <li><b>⏰ Täglich</b><span>Wann du trainierst, ist egal. Hauptsache am selben Tag.</span></li>
         <li><b>💪 Mo–Fr</b><span>Kraft & Haltung, 15–20 Min</span></li>
         <li><b>🧘 Sa + So</b><span>Mobility & Dehnen, ca. 12 Min</span></li>
-        <li><b>🌗 Später</b><span>Nachholen geht, gibt aber halbe Punkte</span></li>
         <li><b>🔥 Streak</b><span>Ein ausgefallener Tag bricht ihn</span></li>
         <li><b>📸 Foto</b><span>Ohne Foto zählt das Training nicht</span></li>
         <li><b>🧪 Woche 1</b><span>Erstes Training = Einstufungstest</span></li>
@@ -187,10 +186,10 @@ function renderHome() {
   if (S.pending) line = pick(LINES.photo);
   else if (done) { line = pick(LINES.praise); mood = 'happy'; }
   else if (!td) line = pick(LINES.rest);
-  else if (now > WINDOW.end || h.lastBad) {
-    // Strafe: einmal pro Tag neu erzeugt, nie dieselbe
-    const kind = now > WINDOW.end ? 'late' : h.lastBad;
-    const lvl = now > WINDOW.end ? h.level + 1 : h.level;
+  else if (h.lastBad) {
+    // Strafe für verpasste Tage: einmal pro Tag neu erzeugt, nie dieselbe
+    const kind = 'missed';
+    const lvl = h.level;
     const key = today + kind;
     if (!S.dayRoast || S.dayRoast.key !== key) { S.dayRoast = { key, text: makeLine(kind, roastTier(lvl), lvl), played: false }; save(); }
     line = S.dayRoast.text; mood = 'angry'; roastNow = true;
@@ -211,26 +210,25 @@ function renderHome() {
     const isTest = !S.assessment && !isMobilityDayToday;
     const sess = buildSession(today, {}, isTest ? 'test' : 'train');
     const mins = Math.round(estimate(sess.items, sess.rest) / 60) + (sess.boss ? 1 : 0);
-    const late = now > WINDOW.end;
     cta = `<div class="today-card">
         <div class="today-title">${isTest ? '🧪 Einstufungstest' : `${sess.icon} ${sess.title}`}</div>
         <div class="muted">ca. ${mins} Min · ${isTest ? 'Woche 1' : sess.mobilityDay ? 'Mobility-Tag · zählt für den Streak' : `Woche ${week} · ${PHASES[phase]}${isDeload(week) ? ' · leichte Woche' : ''}`}</div>
       </div>
-      <button class="btn primary huge ${late ? '' : 'pulse'}" data-a="start">▶ ${isTest ? 'Test starten' : 'Training starten'}</button>
-      ${late ? '<p class="center warn-text">Nach 7:00 Uhr: nur halbe Punkte.</p>' : ''}`;
+      <button class="btn primary huge pulse" data-a="start">▶ ${isTest ? 'Test starten' : 'Training starten'}</button>
+`;
   } else if (done) {
     const nextDay = 'Morgen';
     cta = `<div class="done-card"><div class="emoji-xl">✅</div><b>Heute erledigt</b>
-      <span>+${done.points} Punkte${done.onTime ? '' : ' (nachgeholt)'}</span><small>${nextDay} um 6:30 geht's weiter.</small></div>`;
+      <span>+${done.points} Punkte</span><small>${nextDay} geht's weiter.</small></div>`;
   } else {
     cta = mobDone
-      ? '<div class="done-card"><div class="emoji-xl">🧘</div><b>Ruhetag mit Mobilisation</b><small>Montag 6:30 geht\'s weiter.</small></div>'
+      ? '<div class="done-card"><div class="emoji-xl">🧘</div><b>Ruhetag mit Mobilisation</b><small>Morgen geht\'s weiter.</small></div>'
       : `<div class="today-card"><div class="today-title">😴 Ruhetag</div><div class="muted">Optional: 5 Minuten lockern.</div></div>
          <button class="btn huge" data-a="mobility">🧘 5-Min-Mobilisation</button>`;
   }
 
-  // Countdown (vor 7:00 an Trainingstagen)
-  const showCountdown = td && !done && !S.pending && now < WINDOW.end;
+  // Countdown bis Mitternacht, solange heute noch nicht trainiert wurde
+  const showCountdown = td && !done && !S.pending && !(S.active && S.active.date === today);
 
   // Wochenleiste
   const mon = mondayOf(today);
@@ -238,7 +236,7 @@ function renderHome() {
     const d = addDays(mon, i); const s = sessionOn(d);
     let cls = 'rest';
     if (isTrainDay(d)) {
-      if (s) cls = s.onTime ? 'ok' : 'late';
+      if (s) cls = 'ok';
       else if (d < today && d >= S.startDate) cls = 'miss';
       else cls = 'open';
     }
@@ -277,7 +275,7 @@ function renderHome() {
     </header>
     ${coach(line, mood)}
     ${roastNow ? '<button class="link" data-a="speak">🔊 Nochmal anhören</button>' : ''}
-    ${showCountdown ? `<div class="countdown"><small id="cdl">${now < WINDOW.start ? 'Fenster öffnet um 6:30 · endet um 7:00' : 'Zeitfenster endet um 7:00'}</small><div id="cd">--:--</div></div>` : ''}
+    ${showCountdown ? `<div class="countdown"><small id="cdl">Heute noch Zeit</small><div id="cd">--:--</div></div>` : ''}
     ${cta}
     <div class="week-strip">${weekStrip}</div>
     ${reminders.join('')}
@@ -286,13 +284,13 @@ function renderHome() {
 
   if (showCountdown) {
     const tick = () => {
-      const d = new Date(); const end = new Date(d); end.setHours(7, 0, 0, 0);
+      const d = new Date(); const end = new Date(d); end.setHours(24, 0, 0, 0);
       const ms = end - d;
       const el = $('#cd'); if (!el) return;
       if (ms <= 0) { go('home'); return; }
-      const m = Math.floor(ms / 60000), s = Math.floor((ms % 60000) / 1000);
-      el.textContent = `${pad(m)}:${pad(s)}`;
-      el.classList.toggle('urgent', m < 5);
+      const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000), sec = Math.floor((ms % 60000) / 1000);
+      el.textContent = `${h}:${pad(m)}:${pad(sec)}`;
+      el.classList.toggle('urgent', h < 2);
     };
     tick(); ticker = setInterval(tick, 1000);
   }
@@ -387,7 +385,7 @@ function launch(sess, resumeAt = -1) {
   if (resumeAt < 0) {
     sess.id = `s${Date.now()}`;
     sess.date = dkey(new Date(sess.startTs));
-    sess.onTime = minutesNow(new Date(sess.startTs)) <= WINDOW.end;
+    sess.onTime = true; // der ganze Tag zählt
   }
   app.innerHTML = ''; app.onclick = null;
   const root = document.createElement('div'); root.className = 'workout'; app.appendChild(root);
@@ -464,9 +462,8 @@ function complete(sess, photoId) {
   let pts = 0; const lines = [];
   if (sess.type === 'mobility') { pts = 20; lines.push('Mobilisation +20'); }
   else {
-    const base = sess.onTime ? 100 : 50; pts += base;
-    lines.push(sess.onTime ? 'Pünktlich +100' : 'Nachgeholt +50 (halbe Punkte)');
-    const bonus = Math.round(Math.min(st, 10) * 5 * (sess.onTime ? 1 : 0.5));
+    pts += 100; lines.push('Training +100');
+    const bonus = Math.min(st, 10) * 5;
     if (bonus) { pts += bonus; lines.push(`Streak-Bonus +${bonus}`); }
     if (sess.boss && sess.boss.won) { pts += 50; S.bossWins++; lines.push('Boss besiegt +50'); }
     if (sess.test && sess.items.some(i => i.id === 'test_push')) { pts += 50; lines.push('Einstufung +50'); }
@@ -488,7 +485,6 @@ function celebrate(sess, r) {
   // Gesprochenes Lob: je länger der Streak, desto übertriebener, nie dasselbe
   const tier = praiseTier(r.streak);
   let line = makeLine('praise', tier, r.streak);
-  if (sess.type === 'train' && !sess.onTime) line = `Zu spät, aber erledigt. ${line}`;
   app.innerHTML = `<div class="flow celebrate">
     ${coach(line, 'happy')}
     <div class="points-big">+${sess.points}</div>
@@ -592,7 +588,7 @@ function statsHTML() {
         const mob = S.sessions.some(x => x.date === k && x.type === 'mobility' && x.complete);
         let c = 'h0';
         if (k > today || k < S.startDate) c = 'hx';
-        else if (s) c = s.onTime ? 'h3' : 'h2';
+        else if (s) c = 'h3';
         else if (mob) c = 'h1';
         else if (isTrainDay(k) && k < today) c = 'hm';
         cells += `<i class="${c}" title="${fmtDate(k)}"></i>`;
@@ -600,7 +596,7 @@ function statsHTML() {
       cols += `<div class="hcol">${cells}</div>`;
     }
     heatmap = `<div class="heatmap"><div class="hlabels"><i>Mo</i><i></i><i>Mi</i><i></i><i>Fr</i><i></i><i>So</i></div>${cols}</div>
-      <div class="legend"><span><i class="h3"></i>pünktlich</span><span><i class="h2"></i>nachgeholt</span><span><i class="hm"></i>verpasst</span><span><i class="h1"></i>Mobilisation</span></div>`;
+      <div class="legend"><span><i class="h3"></i>trainiert</span><span><i class="hm"></i>verpasst</span><span><i class="h1"></i>Mobilisation</span></div>`;
   }
   // Wiederholungen pro Übungsfamilie
   const famNames = Object.keys(FAMILIES).map(f => [f, EX[FAMILIES[f][0]].name.replace(/ \(.*\)/, '')]);
@@ -917,9 +913,9 @@ const MORE_PAGES = {
   },
 
   voice(kind = 'praise') {
-    const nums = { praise: [1, 4, 10, 20, 40], late: [1, 2, 3, 4, 5], missed: [1, 2, 3, 4, 5] };
+    const nums = { praise: [1, 4, 10, 20, 40], missed: [1, 2, 3, 4, 5] };
     app.innerHTML = `${back()}<h1 class="page-h">Kalle vorhören</h1>
-      <div class="seg"><button data-k="praise" class="${kind === 'praise' ? 'active' : ''}">Lob</button><button data-k="missed" class="${kind === 'missed' ? 'active' : ''}">Verpasst</button><button data-k="late" class="${kind === 'late' ? 'active' : ''}">Zu spät</button></div>
+      <div class="seg"><button data-k="praise" class="${kind === 'praise' ? 'active' : ''}">Lob</button><button data-k="missed" class="${kind === 'missed' ? 'active' : ''}">Verpasst</button></div>
       <p class="muted">${kind === 'praise' ? 'Das Lob wird mit deinem Streak immer übertriebener.' : 'Die Strafe wird mit jedem schlechten Tag in Folge schärfer.'} Jeder Spruch kommt nur einmal.</p>
       ${[1, 2, 3, 4, 5].map(t => `<button class="btn big" data-t="${t}">🔊 Stufe ${t} · ${TIER_NAMES[t]}</button>`).join('')}
       <div id="vl"></div>
@@ -941,7 +937,7 @@ const MORE_PAGES = {
       <p>Seitliche Knieschmerzen nach langem Sitzen sollte sich ein Profi einmal ansehen.</p></div>
       <div class="card"><h3>Phil Fit</h3><p>${EXERCISES.length} Übungen · ${countLines()} Coach-Sprüche · 12-Wochen-Plan</p>
       <p>Keine Server, kein Konto. Alle Daten und Fotos bleiben auf diesem Gerät.</p>
-      <p><b>App-Version: 6</b></p>
+      <p><b>App-Version: 7</b></p>
       <p class="muted small">Gestartet am ${S.startDate ? fmtDate(S.startDate) + S.startDate.slice(0, 4) : '–'}</p></div>`;
     onBack();
   },

@@ -57,6 +57,11 @@ export async function loadState() {
   S.settings = Object.assign(fresh().settings, S.settings || {});
   S.unlocked = Object.assign(fresh().unlocked, S.unlocked || {});
   // Umstieg auf das Design „Frischer Morgen" (einmalig)
+  // Umstieg „ganzer Tag zählt": nachgeholte Trainings nachträglich voll werten (einmalig)
+  if (!S.dayMigrated) {
+    (S.sessions || []).forEach(s => { if (s.complete && s.type !== 'mobility' && s.onTime === false) { s.onTime = true; S.xp += 50; s.points = (s.points || 0) + 50; } });
+    S.dayMigrated = true;
+  }
   if (!S.themeMigrated) { S.settings.theme = 'morgen'; if (!S.unlocked.themes.includes('morgen')) S.unlocked.themes.unshift('morgen'); S.themeMigrated = true; }
   return S;
 }
@@ -173,7 +178,7 @@ export function questProgress(id) {
   const train = sess.filter(s => s.type !== 'mobility');
   const nut = Object.entries(S.nutrition).filter(([k]) => inWeek(k)).map(([, v]) => v);
   switch (id) {
-    case 'ontime3': case 'ontime5': case 'ontime7': return train.filter(s => s.onTime).length;
+    case 'ontime3': case 'ontime5': case 'ontime7': return train.length;
     case 'water5': return nut.filter(v => (v.water || 0) >= WATER_GOAL).length;
     case 'protein4': return nut.filter(v => (v.protein || 0) >= PROTEIN_GOAL).length;
     case 'mobility2': return train.filter(s => [0, 6].includes(weekday(s.date))).length;
@@ -226,7 +231,7 @@ export function checkBadges() {
   if (w >= 5) add('phase2'); if (w >= 9) add('phase3'); if (w > 12 && n >= 40) add('done12');
   // perfekte Woche: 5 pünktliche Trainings in einer Kalenderwoche
   const byWeek = {};
-  trainSessions().filter(s => s.onTime).forEach(s => { const m = mondayOf(s.date); byWeek[m] = (byWeek[m] || 0) + 1; });
+  trainSessions().forEach(s => { const m = mondayOf(s.date); byWeek[m] = (byWeek[m] || 0) + 1; });
   if (Object.values(byWeek).some(v => v >= 7)) { add('perfect'); if (!S.unlocked.themes.includes('gold')) S.unlocked.themes.push('gold'); }
   // 7 Tage Wasserziel
   const waterDays = Object.values(S.nutrition).filter(v => (v.water || 0) >= WATER_GOAL).length;
