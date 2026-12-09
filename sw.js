@@ -3,12 +3,12 @@
    Bei jeder Änderung an den Dateien VERSION hochzählen,
    damit iPhones die neue Version laden.
    ========================================================= */
-const VERSION = 'phil-fit-v3';
+const VERSION = 'phil-fit-v4';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/style.css',
   './js/app.js', './js/db.js', './js/audio.js', './js/state.js', './js/plan.js', './js/workout.js',
   './js/figures.js', './js/camera.js', './js/charts.js',
-  './js/voice.js', './js/data/voice-lines.js', './js/data/exercises.js', './js/data/coach.js', './js/data/content.js',
+  './js/voice.js', './js/data/voice-lines.js', './js/data/exercises.js', './js/data/extras.js', './js/data/coach.js', './js/data/content.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 

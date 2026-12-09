@@ -125,8 +125,33 @@ function line(p1, p2, A, B, cls, dur) {
     anim('x2', a2[0], b2[0], dur) + anim('y2', a2[1], b2[1], dur) + '</line>';
 }
 
+/* Körper zeichnen: hintere Seite blau, vordere Seite in Akzentfarbe,
+   Rumpf und Kopf weiß – so lassen sich Arme und Beine unterscheiden */
+function body(A, B, dur, extra = '') {
+  const back = line('S', 'e', A, B, `limb back ${extra}`, dur) + line('e', 'w', A, B, `limb back ${extra}`, dur) +
+    line('P', 'k', A, B, `limb back ${extra}`, dur) + line('k', 'f', A, B, `limb back ${extra}`, dur);
+  const torso = line('S', 'M', A, B, `limb torso ${extra}`, dur) + line('M', 'P', A, B, `limb torso ${extra}`, dur) + line('S', 'H', A, B, `limb neck ${extra}`, dur);
+  const front = line('S', 'E', A, B, `limb ${extra}`, dur) + line('E', 'W', A, B, `limb ${extra}`, dur) +
+    line('P', 'K', A, B, `limb ${extra}`, dur) + line('K', 'F', A, B, `limb ${extra}`, dur);
+  const head = `<circle class="head ${extra}" r="9" cx="${A.H[0]}" cy="${A.H[1]}">${anim('cx', A.H[0], B.H[0], dur)}${anim('cy', A.H[1], B.H[1], dur)}</circle>`;
+  return back + torso + front + head;
+}
+
+function towelFor(t, A, B, dur) {
+  if ((t.props || []).includes('towelFront')) return line('W', 'w', A, B, 'towel', dur);
+  if ((t.props || []).includes('towel')) return line('W', 'f', A, B, 'towel', dur);
+  return '';
+}
+
+function frame(inner, t) {
+  const props = (t.props || []).filter(p => !p.startsWith('towel')).map(prop).join('');
+  return `<svg class="fig" viewBox="0 0 200 134" role="img" aria-hidden="true">
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="arrowhead"/></marker></defs>
+    <line class="floor" x1="0" y1="${FLOOR + 1}" x2="200" y2="${FLOOR + 1}"/>${props}${inner}</svg>`;
+}
+
 /**
- * Baut das SVG einer Übungsfigur.
+ * Animierte Übungsfigur.
  * @param {string} name Name der Vorlage
  * @param {object} opt  { dur: Sekunden, static: true für Standbild }
  */
@@ -135,17 +160,34 @@ export function figureSVG(name, opt = {}) {
   const A = full(t.A);
   const B = opt.static ? A : full(t.B || t.A);
   const dur = opt.dur || 2.6;
-  const props = (t.props || []).filter(p => !p.startsWith('towel')).map(prop).join('');
-  let towel = '';
-  if ((t.props || []).includes('towelFront')) towel = line('W', 'w', A, B, 'towel', dur);
-  if ((t.props || []).includes('towel')) towel = line('W', 'f', A, B, 'towel', dur);
-  const back = line('S', 'e', A, B, 'limb back', dur) + line('e', 'w', A, B, 'limb back', dur) +
-    line('P', 'k', A, B, 'limb back', dur) + line('k', 'f', A, B, 'limb back', dur);
-  const torso = line('S', 'M', A, B, 'limb torso', dur) + line('M', 'P', A, B, 'limb torso', dur) + line('S', 'H', A, B, 'limb neck', dur);
-  const front = line('S', 'E', A, B, 'limb', dur) + line('E', 'W', A, B, 'limb', dur) +
-    line('P', 'K', A, B, 'limb', dur) + line('K', 'F', A, B, 'limb', dur);
-  const head = `<circle class="head" r="9" cx="${A.H[0]}" cy="${A.H[1]}">${anim('cx', A.H[0], B.H[0], dur)}${anim('cy', A.H[1], B.H[1], dur)}</circle>`;
-  return `<svg class="fig" viewBox="0 0 200 134" role="img" aria-hidden="true">
-    <line class="floor" x1="0" y1="${FLOOR + 1}" x2="200" y2="${FLOOR + 1}"/>
-    ${props}${back}${towel}${torso}${front}${head}</svg>`;
+  return frame(towelFor(t, A, B, dur) + body(A, B, dur), t);
 }
+
+/* Die 1–2 Punkte, die sich am meisten bewegen (für die Pfeile) */
+function movers(A, B) {
+  const keys = ['H', 'W', 'w', 'F', 'f', 'K', 'k', 'P', 'E', 'e', 'S', 'M'];
+  const d = keys.map(k => ({ k, d: Math.hypot(A[k][0] - B[k][0], A[k][1] - B[k][1]) })).filter(x => x.d > 7).sort((a, b) => b.d - a.d);
+  const out = [];
+  d.forEach(x => { if (out.length < 2 && !out.some(o => Math.hypot(A[o.k][0] - A[x.k][0], A[o.k][1] - A[x.k][1]) < 18)) out.push(x); });
+  return out.map(x => x.k);
+}
+
+/**
+ * Bildfolge: 'start' zeigt Pose A, 'ziel' zeigt Pose B mit blasser
+ * Startpose und Pfeilen, die die Bewegung zeigen.
+ */
+export function figureFrame(name, which) {
+  const t = TEMPLATES[name] || TEMPLATES.stand;
+  const A = full(t.A); const B = full(t.B || t.A);
+  if (which === 'start') return frame(towelFor(t, A, A, 1) + body(A, A, 1), t);
+  const arrows = movers(A, B).map(k => {
+    const [x1, y1] = A[k], [x2, y2] = B[k];
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+    const nx = -(y2 - y1), ny = x2 - x1; const len = Math.hypot(nx, ny) || 1;
+    const cx = mx + (nx / len) * 10, cy = my + (ny / len) * 10;
+    return `<path class="arrow" d="M${x1} ${y1} Q${cx} ${cy} ${x2} ${y2}" marker-end="url(#ah)"/>`;
+  }).join('');
+  return frame(body(A, A, 1, 'ghost') + towelFor(t, B, B, 1) + body(B, B, 1) + arrows, t);
+}
+
+export const hasMotion = name => { const t = TEMPLATES[name]; return !!(t && t.B && movers(full(t.A), full(t.B)).length); };

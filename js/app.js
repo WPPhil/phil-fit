@@ -119,6 +119,7 @@ async function boot() {
     S.pending = null; save();
     setTimeout(() => toast('Das Training von gestern hatte kein Foto und zählt leider nicht.', 4000), 600);
   }
+  if (S.active && S.active.date !== dkey()) { S.active = null; save(); }
   if (!S.onboarded) return onboarding(0);
   ensureQuests();
   go('home');
@@ -198,7 +199,13 @@ function renderHome() {
 
   // Haupt-Knopf
   let cta = '';
-  if (S.pending) {
+  if (S.active && S.active.date === today) {
+    const total = S.active.session.items.reduce((a, i) => a + i.sets, 0) + (S.active.session.boss ? 1 : 0);
+    cta = `<div class="today-card"><div class="today-title">⏸ Training unterbrochen</div>
+        <div class="muted">${S.active.session.icon} ${S.active.session.title} · Schritt ${S.active.pos + 1} von ${total}</div></div>
+      <button class="btn primary huge pulse" data-a="resume">▶ Fortsetzen</button>
+      <button class="btn ghost-btn" data-a="discard">Verwerfen und neu starten</button>`;
+  } else if (S.pending) {
     cta = `<button class="btn primary huge pulse" data-a="photo">📸 Foto machen</button><p class="center muted">Erst mit Foto zählt dein Training.</p>`;
   } else if (td && !done) {
     const isTest = !S.assessment && !isMobilityDayToday;
@@ -294,6 +301,8 @@ function renderHome() {
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     unlockAudio(); sfx('tap');
     if (a === 'start') startFlow('train', Date.now());
+    if (a === 'resume') launch(S.active.session, S.active.pos);
+    if (a === 'discard' && confirm('Unterbrochenes Training verwerfen?')) { S.active = null; save(); go('home'); }
     if (a === 'mobility') startFlow('mobility', Date.now());
     if (a === 'photo') photoStep(S.pending);
     if (a === 'backup') go('more:backup');
@@ -373,17 +382,21 @@ function swapScreen(sess) {
   app.onclick = e => { if (e.target.closest('[data-a="go"]')) launch(sess); };
 }
 
-function launch(sess) {
+function launch(sess, resumeAt = -1) {
   setTabs(false);
-  sess.id = `s${Date.now()}`;
-  sess.date = dkey(new Date(sess.startTs));
-  sess.onTime = minutesNow(new Date(sess.startTs)) <= WINDOW.end;
+  if (resumeAt < 0) {
+    sess.id = `s${Date.now()}`;
+    sess.date = dkey(new Date(sess.startTs));
+    sess.onTime = minutesNow(new Date(sess.startTs)) <= WINDOW.end;
+  }
   app.innerHTML = ''; app.onclick = null;
   const root = document.createElement('div'); root.className = 'workout'; app.appendChild(root);
   runWorkout(root, sess, {
-    onAbort: () => { toast('Abgebrochen. Zählt nicht.'); go('home'); },
-    onDone: s => afterWorkout(s),
-  });
+    // Stand nach jedem Schritt sichern, damit das Training nach dem Verlassen der App weitergeht
+    onProgress: i => { S.active = { date: sess.date, pos: i, session: sess }; saveNow().catch(() => {}); },
+    onAbort: () => { S.active = null; save(); toast('Abgebrochen. Zählt nicht.'); go('home'); },
+    onDone: s => { S.active = null; save(); afterWorkout(s); },
+  }, resumeAt);
 }
 
 function afterWorkout(sess) {
@@ -529,7 +542,15 @@ function renderLibrary() {
 function renderExercise(id) {
   const ex = EX[id];
   app.innerHTML = `<button class="back" data-a="back">‹ Übungen</button>${exerciseDetail(ex)}`;
-  app.onclick = e => { if (e.target.closest('[data-a="back"]')) go('library'); };
+  app.onclick = e => {
+    if (e.target.closest('[data-a="back"]')) go('library');
+    const v = e.target.closest('[data-view]')?.dataset.view;
+    if (v) {
+      app.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+      app.querySelector('.view-anim').classList.toggle('hide', v !== 'anim');
+      app.querySelector('.view-steps').classList.toggle('hide', v !== 'steps');
+    }
+  };
 }
 
 /* =========================================================

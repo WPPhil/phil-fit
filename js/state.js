@@ -45,6 +45,7 @@ function fresh() {
     pending: null,             // Training ohne Foto
     usedLines: [],             // schon gesprochene Sprüche (nie doppelt)
     dayRoast: null,            // Strafe des Tages
+    active: null,              // laufendes Training (zum Fortsetzen)
   };
 }
 

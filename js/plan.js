@@ -75,7 +75,7 @@ export function buildSession(dateKey, pains = {}, type = 'train') {
   const items = [];
 
   if (type === 'mobility') {
-    MOBILITY.forEach(id => { const ex = soften(id, pains, notes); items.push(item(ex, 'stretch', ex.side ? 30 : 60, 1)); });
+    MOBILITY.forEach(id => { const ex = soften(id, pains, notes); items.push(item(ex, 'stretch', ex.unit === 'reps' ? ex.base : (ex.side ? 30 : 60), 1)); });
     return { type, title: '5-Minuten-Mobilisation', icon: '🧘', items, rest: 5, notes, week, phase, deload };
   }
 

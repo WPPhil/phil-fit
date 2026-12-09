@@ -1,24 +1,27 @@
 /* =========================================================
    workout.js – Geführtes Training
-   Ein Schritt pro Bildschirm: Übung → Pause → Übung …
-   Countdown, Takt-Zähler, Sprachansage, Fortschrittsbalken,
-   Boss-Kampf und Einstufungstest
+   Ablauf pro Übung:  Bereitmachen (mit Info) → 3 Signaltöne →
+   Übung (Stimme zählt im Takt) → ggf. Seitenwechsel-Pause →
+   zweite Seite → Bereitmachen für die nächste Übung …
+   Pausiert automatisch, wenn die App verlassen wird, und
+   meldet jeden Schritt, damit das Training fortgesetzt werden kann.
    ========================================================= */
 import { EX } from './data/exercises.js';
-import { figureSVG } from './figures.js';
+import { FEEL, tempoOf, switchOf } from './data/extras.js';
+import { figureSVG, figureFrame, hasMotion } from './figures.js';
 import { sfx, say, buzz, keepAwake } from './audio.js';
 import { LINES, pick } from './data/coach.js';
 
 const SECTION = { mob: 'Mobility', warm: 'Aufwärmen', main: 'Hauptteil', stretch: 'Dehnen', boss: 'Boss-Kampf', test: 'Einstufungstest' };
-const REP_PACE = 3; // Sekunden pro Wiederholung als Taktgeber
 
 /**
  * Startet den Trainings-Player.
  * @param {HTMLElement} root
  * @param {object} session  aus plan.buildSession
- * @param {object} cb       { onDone(session), onAbort() }
+ * @param {object} cb       { onDone(session), onAbort(), onProgress(stepIndex) }
+ * @param {number} resumeAt Schritt, an dem fortgesetzt wird (oder -1)
  */
-export function runWorkout(root, session, cb) {
+export function runWorkout(root, session, cb, resumeAt = -1) {
   // Ablauf (Queue) aufbauen
   const q = [];
   const firstStretch = session.items.findIndex(i => i.section === 'stretch');
@@ -28,79 +31,128 @@ export function runWorkout(root, session, cb) {
   });
   if (session.boss && firstStretch < 0) q.push({ kind: 'boss' });
 
-  let pos = -1; let tick = null; let paused = false; let pausedAt = 0;
+  let pos = 0; let tick = null; let paused = false;
   session.startTs = session.startTs || Date.now();
+  session.test = session.test || {};
   keepAwake.wanted = true; keepAwake(true);
 
-  const pct = () => Math.round((Math.max(0, pos) / q.length) * 100);
+  const pct = () => Math.round((pos / q.length) * 100);
 
   function header(label, setInfo = '') {
     return `<div class="w-top">
       <button class="icon-btn" data-a="abort" aria-label="Abbrechen">✕</button>
       <div class="w-label">${label}${setInfo ? ` · ${setInfo}` : ''}</div>
-      <button class="icon-btn" data-a="pause" aria-label="Pause">${paused ? '▶️' : '⏸'}</button>
+      <button class="icon-btn" data-a="pause" aria-label="Pause">⏸</button>
     </div>
     <div class="pbar"><i style="width:${pct()}%"></i></div>
-    <div class="w-left">${q.length - pos} Schritte übrig</div>`;
+    <div class="w-left">Schritt ${pos + 1} von ${q.length}</div>`;
   }
 
   function clear() { clearInterval(tick); tick = null; }
 
-  /* Zeit-Helfer: läuft über Zeitstempel, damit nichts verloren geht */
+  /* Zeit-Helfer: läuft über Zeitstempel und steht während der Pause */
   function timer(seconds, onTick, onEnd) {
     clear();
-    let end = Date.now() + seconds * 1000; let last = -1;
+    let end = Date.now() + seconds * 1000; let last = -1; let pausedSince = 0;
     tick = setInterval(() => {
-      if (paused) { end += 250; return; }
+      if (paused) { if (!pausedSince) pausedSince = Date.now(); return; }
+      if (pausedSince) { end += Date.now() - pausedSince; pausedSince = 0; }
       const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
       if (left !== last) { last = left; onTick(left); }
       if (left <= 0) { clear(); onEnd(); }
-    }, 250);
+    }, 200);
     return { add(s) { end += s * 1000; } };
   }
 
-  function next() {
-    clear(); pos++;
-    if (pos >= q.length) return finish();
-    const step = q[pos];
-    if (step.kind === 'work') return work(step);
-    if (step.kind === 'boss') return boss();
-    if (step.kind === 'test') return test(step);
+  /* ---------- Pause ---------- */
+  function setPaused(p, overlay = true) {
+    paused = p;
+    root.classList.toggle('is-paused', p);
+    root.querySelector('.pause-ov')?.remove();
+    if (p) {
+      try { speechSynthesis.cancel(); } catch (e) { /* egal */ }
+      if (overlay) {
+        const o = document.createElement('div');
+        o.className = 'pause-ov';
+        o.innerHTML = '<div>⏸</div><b>Pausiert</b><button class="btn primary huge" data-a="resume">▶ Weiter</button>';
+        root.appendChild(o);
+      }
+    }
+  }
+  // App verlassen (Anruf, andere App …) → automatisch pausieren und Stand sichern
+  const onVis = () => { if (document.visibilityState === 'hidden') { if (!paused) setPaused(true); cb.onProgress && cb.onProgress(pos); } };
+  document.addEventListener('visibilitychange', onVis);
+
+  /* ---------- 3 Signaltöne vor jedem Start ---------- */
+  function countIn(then) {
+    const ov = document.createElement('div');
+    ov.className = 'count-in';
+    root.appendChild(ov);
+    timer(3, left => {
+      if (left > 0) { ov.textContent = left; sfx('tick'); buzz(20); ov.classList.remove('pop'); void ov.offsetWidth; ov.classList.add('pop'); }
+    }, () => { ov.remove(); sfx('go'); buzz(60); then(); });
   }
 
-  /* ---------- Pause zwischen Schritten mit Vorschau ---------- */
-  function rest(prevStep, secs) {
-    const nxt = q[pos + 1];
-    if (!nxt) return next();
-    const nEx = nxt.kind === 'work' ? EX[nxt.it.id] : null;
-    const adjust = prevStep && prevStep.kind === 'work' && prevStep.it.unit === 'reps';
-    const it = prevStep && prevStep.it;
-    root.innerHTML = `${header('Pause')}
+  /* ---------- Info-Fenster: pausiert automatisch ---------- */
+  function openInfo(ex) {
+    const was = paused;
+    setPaused(true, false);
+    infoSheet(ex, () => { if (!was) setPaused(false); });
+  }
+
+  /* ---------- Navigation zwischen den Schritten ---------- */
+  function goTo(i, prepSecs, prevStep, label) {
+    clear();
+    if (i >= q.length) return finish();
+    pos = i;
+    cb.onProgress && cb.onProgress(i);
+    const st = q[i];
+    if (st.kind === 'boss') return boss();
+    if (st.kind === 'test') return test(st);
+    prep(st, prepSecs, prevStep, label);
+  }
+  const next = () => goTo(pos + 1, 8);
+
+  /* ---------- Bereitmachen (= Pause mit Vorschau) ---------- */
+  function prep(step, secs, prevStep, label) {
+    const it = step.it; const ex = EX[it.id];
+    const adjust = prevStep && prevStep.kind === 'work' && prevStep.it.unit === 'reps' && prevStep.it.done.length;
+    const pit = prevStep && prevStep.it;
+    const target = it.unit === 'sec' ? `${it.target} Sek.` : `${it.target} Wdh.`;
+    const title = label || (prevStep ? 'Pause' : 'Mach dich bereit');
+    root.innerHTML = `${header(title)}
       <div class="w-body">
-        <div class="big-count" id="rc">${secs}</div>
+        ${!prevStep && pos === 0 ? `<p class="muted">${session.icon} ${session.title} · Matte, Stuhl und Handtuch bereit?</p>` : ''}
+        <div class="big-count small-count" id="rc">${secs}</div>
         ${adjust ? `<div class="adjust"><span>Geschafft</span>
-          <button class="round" data-a="minus">−</button><b id="adj">${it.done[it.done.length - 1]}</b><button class="round" data-a="plus">+</button></div>` : ''}
+          <button class="round" data-a="minus">−</button><b id="adj">${pit.done[pit.done.length - 1]}</b><button class="round" data-a="plus">+</button></div>` : ''}
         <div class="next-up">
-          <small>Als Nächstes</small>
-          ${nEx ? `<div class="mini-fig">${figureSVG(nEx.fig)}</div><b>${nEx.name}</b>` : `<b>${nxt.kind === 'boss' ? '👹 Boss-Kampf!' : 'Test'}</b>`}
+          <small>${prevStep ? 'Als Nächstes' : 'Gleich'}</small>
+          <div class="prep-fig">${figureSVG(ex.fig)}</div>
+          <b class="prep-name">${ex.name}</b>
+          <span class="muted">${target}${it.side ? ' pro Seite' : ''}${it.sets > 1 ? ` · Satz ${step.set}/${it.sets}` : ''}</span>
+          <button class="btn info-btn" data-a="info">ⓘ So geht's</button>
         </div>
       </div>
-      <div class="w-actions">
-        <button class="btn ghost-btn" data-a="more">+15 s</button>
-        <button class="btn primary big" data-a="skip">Weiter ▶</button>
+      <div class="w-actions row gap">
+        <button class="btn" data-a="more">+15 s</button>
+        <button class="btn primary big" data-a="skip">Los ▶</button>
       </div>`;
-    if (nEx) say(`Pause. Als Nächstes: ${nEx.name}.`);
+    say(`${prevStep ? 'Pause. Als Nächstes' : 'Gleich'}: ${ex.name}.`);
+    let started = false;
+    const start = () => { if (started) return; started = true; work(step); };
     const t = timer(secs, left => {
       const el = root.querySelector('#rc'); if (el) el.textContent = left;
-      if (left <= 3 && left > 0) sfx('tick');
-    }, () => { sfx('go'); next(); });
+    }, start);
     root.onclick = e => {
       const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
-      if (a === 'skip') { sfx('tap'); next(); }
-      if (a === 'more') t.add(15);
+      if (a === 'skip') { sfx('tap'); clear(); start(); }
+      if (a === 'more') { t.add(15); sfx('tap'); }
+      if (a === 'info') openInfo(ex);
       if (a === 'minus' || a === 'plus') {
-        const d = it.done; d[d.length - 1] = Math.max(0, d[d.length - 1] + (a === 'plus' ? 1 : -1));
+        const d = pit.done; d[d.length - 1] = Math.max(0, d[d.length - 1] + (a === 'plus' ? 1 : -1));
         root.querySelector('#adj').textContent = d[d.length - 1]; sfx('tap');
+        cb.onProgress && cb.onProgress(pos);
       }
       common(a);
     };
@@ -109,59 +161,86 @@ export function runWorkout(root, session, cb) {
   /* ---------- Übung ---------- */
   function work(step) {
     const it = step.it; const ex = EX[it.id];
-    const secs = it.unit === 'sec' ? it.target * (it.side ? 2 : 1) : 0;
+    const sides = it.side ? 2 : 1; let side = 1;
+    const pace = tempoOf(ex.id);
     const setInfo = it.sets > 1 ? `Satz ${step.set}/${it.sets}` : '';
     root.innerHTML = `${header(SECTION[it.section], setInfo)}
       <div class="w-body">
         <div class="w-fig">${figureSVG(ex.fig)}</div>
         <h2 class="w-name">${ex.name}</h2>
         ${it.swapped ? '<div class="chip warn">sanfte Variante</div>' : ''}
+        <div class="side-lbl" id="sl">${sides > 1 ? 'Seite 1' : ''}</div>
         ${it.unit === 'sec'
-          ? `<div class="ring" style="--p:0"><span id="wc">${secs}</span><small>Sek.${it.side ? ' (beide Seiten)' : ''}</small></div>`
-          : `<div class="reps"><span id="wc">0</span><small>/ ${it.target} Wdh.${it.side ? ' je Seite' : ''}</small></div>`}
-        <button class="link" data-a="info">So geht's ⓘ</button>
+          ? `<div class="ring" style="--p:0"><span id="wc">${it.target}</span><small>Sek.</small></div>`
+          : `<div class="reps"><span id="wc">0</span><small>/ ${it.target} Wdh.</small></div>`}
+        <button class="btn info-btn" data-a="info">ⓘ So geht's</button>
       </div>
       <div class="w-actions">
-        <button class="btn primary big" data-a="done">Fertig ✓</button>
+        <button class="btn primary big" data-a="done">${sides > 1 ? 'Seite fertig ✓' : 'Fertig ✓'}</button>
       </div>`;
-    const pre = it.unit === 'sec' ? `${it.target} Sekunden${it.side ? ' pro Seite' : ''}` : `${it.target} Wiederholungen${it.side ? ' pro Seite' : ''}`;
-    say(`${ex.name}. ${pre}. Los!`); sfx('go'); buzz(60);
-
     let finished = false;
-    const end = () => {
-      if (finished) return; finished = true; clear();
-      it.done.push(it.unit === 'sec' ? it.target : it.target);
-      sfx('done'); buzz([30, 40, 30]);
-      const isLast = pos === q.length - 1;
-      if (isLast) return next();
-      const nxt = q[pos + 1];
-      const r = it.section === 'main' || nxt.kind === 'boss' ? session.rest : 8;
-      rest(step, r);
-    };
 
-    if (it.unit === 'sec') {
-      timer(secs, left => {
-        const el = root.querySelector('#wc'); if (!el) return;
-        el.textContent = left;
-        root.querySelector('.ring').style.setProperty('--p', (1 - left / secs) * 100);
-        if (it.side && left === Math.floor(secs / 2)) { say('Seite wechseln'); buzz(80); }
-        else if (!it.side && left === Math.floor(secs / 2) && secs >= 20) say('Halbzeit');
-        if (left <= 3 && left > 0) sfx('tick');
-      }, end);
-    } else {
-      const total = it.target * (it.side ? 2 : 1) * REP_PACE;
-      let count = 0;
-      timer(total, left => {
-        const elapsed = total - left;
-        const c = Math.min(it.target, Math.floor(elapsed / (REP_PACE * (it.side ? 2 : 1))));
-        if (c !== count) { count = c; sfx('rep'); const el = root.querySelector('#wc'); if (el) el.textContent = count; }
-        if (it.side && left === Math.floor(total / 2)) say('Seite wechseln');
-      }, () => { say('Geschafft'); setTimeout(end, 600); });
+    function runSide() {
+      const lbl = root.querySelector('#sl'); if (lbl) lbl.textContent = sides > 1 ? `Seite ${side}` : '';
+      if (it.unit === 'sec') {
+        const secs = it.target;
+        timer(secs, left => {
+          const el = root.querySelector('#wc'); if (!el) return;
+          el.textContent = left;
+          root.querySelector('.ring')?.style.setProperty('--p', (1 - left / secs) * 100);
+          if (left === Math.floor(secs / 2) && secs >= 20) say('Halbzeit');
+          if (left <= 3 && left > 0) sfx('tick');
+        }, sideDone);
+      } else {
+        let count = 0;
+        const total = it.target * pace;
+        const el = root.querySelector('#wc'); if (el) el.textContent = '0';
+        timer(total, left => {
+          const c = Math.min(it.target, Math.floor((total - left) / pace));
+          if (c !== count) {
+            count = c; sfx('rep');
+            const e2 = root.querySelector('#wc'); if (e2) e2.textContent = count;
+            if (count < it.target) say(String(count)); // Stimme zählt im Takt der Übung
+          }
+        }, () => { say(sides > 1 && side < sides ? `${it.target}. Seite fertig.` : `${it.target}. Geschafft!`); setTimeout(sideDone, 700); });
+      }
     }
+
+    function sideDone() {
+      if (finished) return;
+      clear();
+      if (side < sides) { side++; return switchSides(); }
+      end();
+    }
+
+    /* Wechselpause zwischen den Seiten (6–10 s), die letzten 3 s mit Signaltönen */
+    function switchSides() {
+      const secs = switchOf(ex.id);
+      const ov = document.createElement('div');
+      ov.className = 'switch-ov';
+      ov.innerHTML = `<div>🔄</div><b>Seite wechseln</b><span id="swc">${secs}</span>`;
+      root.appendChild(ov);
+      const btn = root.querySelector('[data-a="done"]'); if (btn) btn.textContent = 'Fertig ✓';
+      say('Seite wechseln.'); buzz([60, 60, 60]); sfx('done');
+      timer(secs, left => {
+        const el = ov.querySelector('#swc'); if (el) el.textContent = left;
+        if (left <= 3 && left > 0) { sfx('tick'); buzz(20); }
+      }, () => { ov.remove(); sfx('go'); runSide(); });
+    }
+
+    function end() {
+      if (finished) return; finished = true; clear();
+      it.done.push(it.target);
+      sfx('done'); buzz([30, 40, 30]);
+      const r = it.section === 'main' || (q[pos + 1] && q[pos + 1].kind === 'boss') ? session.rest : 8;
+      goTo(pos + 1, r, step);
+    }
+
+    countIn(runSide);
     root.onclick = e => {
       const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
-      if (a === 'done') end();
-      if (a === 'info') infoSheet(ex);
+      if (a === 'done') { if (root.querySelector('.count-in, .switch-ov')) return; sideDone(); }
+      if (a === 'info') openInfo(ex);
       common(a);
     };
   }
@@ -179,10 +258,9 @@ export function runWorkout(root, session, cb) {
         <div class="hp"><i id="hp" style="width:100%"></i><span id="hpt">${hp} HP</span></div>
         <div class="big-count" id="bc">${b.mode === 'hold' ? 0 : 60}</div>
         <div class="mini-fig">${figureSVG(ex.fig)}</div>
+        <button class="btn info-btn" data-a="info">ⓘ So geht's</button>
       </div>
-      <div class="w-actions">
-        ${b.mode === 'hold' ? '<button class="btn primary big" data-a="bstart">Start</button>' : '<button class="btn primary big" data-a="bstart">Start (60 s)</button>'}
-      </div>`;
+      <div class="w-actions"><button class="btn primary big" data-a="bstart">Start</button></div>`;
     say(pick(LINES.boss));
     const setHp = () => {
       hp = Math.max(0, b.target - value);
@@ -190,34 +268,32 @@ export function runWorkout(root, session, cb) {
       root.querySelector('#hpt').textContent = `${hp} HP`;
       if (hp === 0 && !done) win();
     };
+    const finishBtn = () => { root.querySelector('.w-actions').innerHTML = '<button class="btn primary big" data-a="bnext">Weiter ▶</button>'; cb.onProgress && cb.onProgress(pos); };
     const win = () => {
       done = true; clear(); b.result = value; b.won = true;
       sfx('win'); buzz([80, 50, 80, 50, 200]); say('Boss besiegt!');
-      root.querySelector('.boss-face').textContent = '💥';
-      root.querySelector('.w-actions').innerHTML = '<button class="btn primary big" data-a="bnext">Weiter ▶</button>';
+      root.querySelector('.boss-face').textContent = '💥'; finishBtn();
     };
     const lose = () => {
       done = true; clear(); b.result = value; b.won = false; sfx('bad');
       say('Knapp. Nächsten Freitag kriegst du ihn.');
-      root.querySelector('.boss-face').textContent = '😤';
-      root.querySelector('.w-actions').innerHTML = '<button class="btn primary big" data-a="bnext">Weiter ▶</button>';
+      root.querySelector('.boss-face').textContent = '😤'; finishBtn();
     };
     root.onclick = e => {
       const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+      if (a === 'info') openInfo(ex);
       if (a === 'bstart') {
-        sfx('go');
-        if (b.mode === 'hold') {
-          const st = Date.now();
-          root.querySelector('.w-actions').innerHTML = '<button class="btn danger big" data-a="bstop">Kann nicht mehr</button>';
-          clear(); tick = setInterval(() => {
-            if (paused) return;
-            value = Math.floor((Date.now() - st) / 1000);
-            root.querySelector('#bc').textContent = value; setHp();
-          }, 250);
-        } else {
-          root.querySelector('.w-actions').innerHTML = '<button class="btn primary huge" data-a="brep">+1 Wiederholung</button>';
-          timer(60, left => { root.querySelector('#bc').textContent = left; if (left <= 3 && left > 0) sfx('tick'); }, () => { if (!done) lose(); });
-        }
+        root.querySelector('.w-actions').innerHTML = '';
+        countIn(() => {
+          if (b.mode === 'hold') {
+            root.querySelector('.w-actions').innerHTML = '<button class="btn danger big" data-a="bstop">Kann nicht mehr</button>';
+            timer(3600, () => { value++; const el = root.querySelector('#bc'); if (el) el.textContent = value; setHp(); }, () => {});
+            value = -1;
+          } else {
+            root.querySelector('.w-actions').innerHTML = '<button class="btn primary huge" data-a="brep">+1 Wiederholung</button>';
+            timer(60, left => { root.querySelector('#bc').textContent = left; if (left <= 3 && left > 0) sfx('tick'); }, () => { if (!done) lose(); });
+          }
+        });
       }
       if (a === 'brep' && !done) { value++; sfx('rep'); buzz(15); setHp(); }
       if (a === 'bstop' && !done) lose();
@@ -227,7 +303,6 @@ export function runWorkout(root, session, cb) {
   }
 
   /* ---------- Einstufungstest ---------- */
-  session.test = session.test || {};
   function test(step) {
     const id = step.it.id;
     if (id === 'test_push') {
@@ -258,17 +333,21 @@ export function runWorkout(root, session, cb) {
       root.innerHTML = `${header('Test 3/3: Unterarmstütz')}
         <div class="w-body"><div class="w-fig">${figureSVG(ex.fig)}</div><h2>So lange wie sauber möglich</h2>
         <p class="muted">Hüfte nicht durchhängen lassen. Klappt es nicht auf den Füßen, nimm die Knie und tippe früh auf Stopp.</p>
-        <div class="big-count" id="pc">0</div></div>
+        <div class="big-count" id="pc">0</div><button class="btn info-btn" data-a="info">ⓘ So geht's</button></div>
         <div class="w-actions"><button class="btn primary big" data-a="pstart">Start</button></div>`;
-      let st = 0;
+      let s = 0;
       root.onclick = e => {
         const a = e.target.closest('[data-a]')?.dataset.a;
+        if (a === 'info') openInfo(ex);
         if (a === 'pstart') {
-          sfx('go'); say('Los. Halten!'); st = Date.now();
-          root.querySelector('.w-actions').innerHTML = '<button class="btn danger big" data-a="pstop">Stopp</button>';
-          clear(); tick = setInterval(() => { const el = root.querySelector('#pc'); if (el) el.textContent = Math.floor((Date.now() - st) / 1000); }, 250);
+          root.querySelector('.w-actions').innerHTML = '';
+          countIn(() => {
+            say('Halten!'); s = 0;
+            root.querySelector('.w-actions').innerHTML = '<button class="btn danger big" data-a="pstop">Stopp</button>';
+            timer(3600, () => { s++; const el = root.querySelector('#pc'); if (el) el.textContent = Math.max(0, s - 1); }, () => {});
+          });
         }
-        if (a === 'pstop') { clear(); const s = Math.floor((Date.now() - st) / 1000); session.test.plank = s; step.it.done.push(s); sfx('done'); next(); }
+        if (a === 'pstop') { clear(); const v = Math.max(0, s - 1); session.test.plank = v; step.it.done.push(v); sfx('done'); next(); }
         common(a);
       };
     }
@@ -276,12 +355,12 @@ export function runWorkout(root, session, cb) {
 
   /** Zähler zum Antippen pro Wiederholung, optional mit Zeitlimit */
   function tapCounter(ex, label, limit, onEnd, hint = 'Tippe nach jeder Wiederholung auf den großen Knopf.') {
-    let n = 0; let running = false;
+    let n = 0; let running = !limit;
     root.innerHTML = `${header(label)}
       <div class="w-body"><div class="w-fig">${figureSVG(ex.fig)}</div><h2>${ex.name}</h2>
       <p class="muted">${hint}</p>
       ${limit ? `<div class="muted" id="tl">${limit} s</div>` : ''}
-      <div class="big-count" id="tc">0</div></div>
+      <div class="big-count" id="tc">0</div><button class="btn info-btn" data-a="info">ⓘ So geht's</button></div>
       <div class="w-actions col">
         <button class="btn primary huge" data-a="tap">${limit ? 'Start' : '+1'}</button>
         <button class="btn ghost-btn" data-a="tend">Fertig</button>
@@ -289,11 +368,15 @@ export function runWorkout(root, session, cb) {
     const stop = () => { clear(); sfx('done'); onEnd(n); };
     root.onclick = e => {
       const a = e.target.closest('[data-a]')?.dataset.a;
+      if (a === 'info') openInfo(ex);
       if (a === 'tap') {
-        if (limit && !running) {
-          running = true; sfx('go'); say('Los!');
-          e.target.closest('button').textContent = '+1';
-          timer(limit, left => { const el = root.querySelector('#tl'); if (el) el.textContent = `${left} s`; if (left <= 3 && left > 0) sfx('tick'); }, stop);
+        if (!running) {
+          if (root.querySelector('.count-in')) return;
+          const btn = e.target.closest('button');
+          countIn(() => {
+            running = true; btn.textContent = '+1';
+            timer(limit, left => { const el = root.querySelector('#tl'); if (el) el.textContent = `${left} s`; if (left <= 3 && left > 0) sfx('tick'); }, stop);
+          });
           return;
         }
         n++; root.querySelector('#tc').textContent = n; sfx('rep'); buzz(15);
@@ -305,17 +388,19 @@ export function runWorkout(root, session, cb) {
 
   /* ---------- gemeinsame Knöpfe ---------- */
   function common(a) {
-    if (a === 'pause') {
-      paused = !paused;
-      if (paused) { pausedAt = Date.now(); speechSynthesis?.cancel?.(); }
-      const b = root.querySelector('[data-a="pause"]'); if (b) b.textContent = paused ? '▶️' : '⏸';
-      root.classList.toggle('is-paused', paused);
-    }
+    if (a === 'pause') setPaused(!paused);
+    if (a === 'resume') { setPaused(false); sfx('tap'); }
     if (a === 'abort') confirmAbort();
   }
 
+  function cleanup() {
+    clear(); keepAwake.wanted = false; keepAwake(false);
+    document.removeEventListener('visibilitychange', onVis);
+    root.onclick = null;
+  }
+
   function confirmAbort() {
-    const was = paused; paused = true;
+    const was = paused; setPaused(true, false);
     const d = document.createElement('div');
     d.className = 'sheet-bg';
     d.innerHTML = `<div class="sheet"><p class="coach-line">„${pick(LINES.abort)}"</p>
@@ -324,45 +409,59 @@ export function runWorkout(root, session, cb) {
     document.body.appendChild(d);
     d.onclick = e => {
       const x = e.target.closest('[data-x]')?.dataset.x;
-      if (x === 'back' || e.target === d) { d.remove(); paused = was; }
-      if (x === 'quit') { d.remove(); clear(); keepAwake.wanted = false; keepAwake(false); root.onclick = null; cb.onAbort(); }
+      if (x === 'back' || e.target === d) { d.remove(); setPaused(was); }
+      if (x === 'quit') { d.remove(); cleanup(); cb.onAbort(); }
     };
   }
 
   function finish() {
-    clear(); keepAwake.wanted = false; keepAwake(false);
+    cleanup();
     session.endTs = Date.now();
-    session.minutes = Math.max(1, Math.round((session.endTs - session.startTs) / 60000));
-    root.onclick = null;
+    session.minutes = Math.max(1, Math.round((session.endTs - session.startTs - (session.pausedMs || 0)) / 60000));
     cb.onDone(session);
   }
 
-  // Start: kurzer „Bereit?"-Countdown
-  root.innerHTML = `${header('Gleich geht\'s los')}
-    <div class="w-body"><div class="big-count" id="go">5</div><h2>${session.icon} ${session.title}</h2>
-    <p class="muted">Matte, Stuhl und Handtuch bereit?</p></div>
-    <div class="w-actions"><button class="btn primary big" data-a="go">Sofort starten</button></div>`;
-  say('Mach dich bereit.');
-  timer(5, l => { const el = root.querySelector('#go'); if (el) el.textContent = l; if (l > 0) sfx('tick'); }, next);
-  root.onclick = e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a === 'go') next(); common(a); };
+  // Start (oder Fortsetzen nach dem Verlassen der App)
+  if (resumeAt > 0) goTo(resumeAt, 10, null, 'Weiter geht\'s');
+  else goTo(0, 10, null);
 }
 
 /* ---------- Übungsinfo als Bottom-Sheet ---------- */
-export function infoSheet(ex) {
+export function infoSheet(ex, onClose) {
   const d = document.createElement('div');
   d.className = 'sheet-bg';
-  d.innerHTML = `<div class="sheet scroll">${exerciseDetail(ex)}<button class="btn primary big" data-x="1">Alles klar</button></div>`;
+  d.innerHTML = `<div class="sheet scroll">${exerciseDetail(ex)}<button class="btn primary big" data-x="1">Alles klar, weiter</button></div>`;
   document.body.appendChild(d);
-  d.onclick = e => { if (e.target === d || e.target.closest('[data-x]')) d.remove(); };
+  d.onclick = e => {
+    if (e.target === d || e.target.closest('[data-x]')) { d.remove(); onClose && onClose(); }
+    const v = e.target.closest('[data-view]')?.dataset.view;
+    if (v) {
+      d.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+      d.querySelector('.view-anim').classList.toggle('hide', v !== 'anim');
+      d.querySelector('.view-steps').classList.toggle('hide', v !== 'steps');
+    }
+  };
 }
 
 export function exerciseDetail(ex) {
   const unit = ex.unit === 'sec' ? `${ex.base} Sekunden` : `${ex.base} Wiederholungen`;
+  const f = FEEL[ex.id];
+  const moving = hasMotion(ex.fig);
   return `<div class="detail">
-    <div class="w-fig">${figureSVG(ex.fig)}</div>
     <h2>${ex.name}</h2>
     <div class="chips"><span class="chip">🎯 ${ex.muscle}</span><span class="chip">⏱ ${unit}${ex.side ? ' / Seite' : ''}</span></div>
-    <h3>So geht's</h3><ol>${ex.steps.map(s => `<li>${s}</li>`).join('')}</ol>
+    ${moving ? `<div class="seg two"><button data-view="steps" class="active">Bildfolge</button><button data-view="anim">Animation</button></div>` : ''}
+    <div class="view-steps ${moving ? '' : 'hide'}">
+      <div class="frames">
+        <figure><span class="fnum">1</span>${figureFrame(ex.fig, 'start')}<figcaption>Start</figcaption></figure>
+        <figure><span class="fnum">2</span>${figureFrame(ex.fig, 'ziel')}<figcaption>Bewegung</figcaption></figure>
+      </div>
+      <p class="legend-fig"><i class="lg-front"></i>vorderer Arm/Bein <i class="lg-back"></i>hinterer Arm/Bein <i class="lg-arrow"></i>Bewegung</p>
+    </div>
+    <div class="view-anim ${moving ? 'hide' : ''}"><div class="w-fig">${figureSVG(ex.fig, { dur: 4 })}</div></div>
+    <h3>So geht's</h3><ol class="steps-num">${ex.steps.map(s => `<li>${s}</li>`).join('')}</ol>
+    ${f ? `<div class="card mini feel"><b>🎯 Hier spürst du's</b><p>${f.feel}</p></div>
+    <div class="card mini"><b>🤔 Spürst du nichts?</b><ul>${f.tips.map(t => `<li>${t}</li>`).join('')}</ul></div>` : ''}
     <h3>Typische Fehler</h3><ul class="bad">${ex.mistakes.map(s => `<li>${s}</li>`).join('')}</ul>
     <div class="grid2">
       <div class="card mini"><b>⬇️ Leichter</b><p>${ex.easier}</p></div>
