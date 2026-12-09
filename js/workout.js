@@ -456,7 +456,7 @@ export function exerciseDetail(ex) {
         <figure><span class="fnum">1</span>${figureFrame(ex.fig, 'start')}<figcaption>Start</figcaption></figure>
         <figure><span class="fnum">2</span>${figureFrame(ex.fig, 'ziel')}<figcaption>Bewegung</figcaption></figure>
       </div>
-      <p class="legend-fig"><i class="lg-front"></i>vorderer Arm/Bein <i class="lg-back"></i>hinterer Arm/Bein <i class="lg-arrow"></i>Bewegung</p>
+      <p class="legend-fig"><i class="lg-front"></i>hell = vordere Seite <i class="lg-back"></i>dunkel = hintere Seite <i class="lg-arrow"></i>Bewegung</p>
     </div>
     <div class="view-anim ${moving ? 'hide' : ''}"><div class="w-fig">${figureSVG(ex.fig, { dur: 4 })}</div></div>
     <h3>So geht's</h3><ol class="steps-num">${ex.steps.map(s => `<li>${s}</li>`).join('')}</ol>

@@ -27,7 +27,7 @@ function fresh() {
     version: 1,
     onboarded: false,
     startDate: null,
-    settings: { sound: true, voice: true, vibrate: true, theme: 'neon', outfit: 'stirnband', ghost: true },
+    settings: { sound: true, voice: true, vibrate: true, theme: 'morgen', outfit: 'stirnband', ghost: true },
     assessment: null,          // { date, push, squat, plank }
     prog: {},                  // Familie → { lvl, val }
     sessions: [],
@@ -37,7 +37,7 @@ function fresh() {
     posture: [],               // { date, head, fingers }
     nutrition: {},             // Datum → { protein, water }
     quests: { week: null, list: [], claimed: [] },
-    unlocked: { outfits: ['stirnband'], themes: ['neon'] },
+    unlocked: { outfits: ['stirnband'], themes: ['morgen', 'neon'] },
     bossWins: 0,
     lastBackup: null,
     backupSnooze: null,
@@ -56,6 +56,8 @@ export async function loadState() {
   S = Object.assign(fresh(), saved || {});
   S.settings = Object.assign(fresh().settings, S.settings || {});
   S.unlocked = Object.assign(fresh().unlocked, S.unlocked || {});
+  // Umstieg auf das Design „Frischer Morgen" (einmalig)
+  if (!S.themeMigrated) { S.settings.theme = 'morgen'; if (!S.unlocked.themes.includes('morgen')) S.unlocked.themes.unshift('morgen'); S.themeMigrated = true; }
   return S;
 }
 

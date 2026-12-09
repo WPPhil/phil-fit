@@ -125,16 +125,23 @@ function line(p1, p2, A, B, cls, dur) {
     anim('x2', a2[0], b2[0], dur) + anim('y2', a2[1], b2[1], dur) + '</line>';
 }
 
-/* Körper zeichnen: hintere Seite blau, vordere Seite in Akzentfarbe,
-   Rumpf und Kopf weiß – so lassen sich Arme und Beine unterscheiden */
+/* Körper zeichnen: Figur mit Volumen und Kleidung.
+   Die hintere Seite ist dunkler, die vordere hell –
+   so erkennt man, welcher Arm und welches Bein sich bewegt. */
+function dot(k, A, B, cls, r, dur, dy = 0) {
+  return `<circle class="${cls}" r="${r}" cx="${A[k][0]}" cy="${A[k][1] + dy}">${anim('cx', A[k][0], B[k][0], dur)}${anim('cy', A[k][1] + dy, B[k][1] + dy, dur)}</circle>`;
+}
+function seg(p1, p2, A, B, cls, w, dur) {
+  return line(p1, p2, A, B, cls, dur).replace('<line ', `<line stroke-width="${w}" `);
+}
 function body(A, B, dur, extra = '') {
-  const back = line('S', 'e', A, B, `limb back ${extra}`, dur) + line('e', 'w', A, B, `limb back ${extra}`, dur) +
-    line('P', 'k', A, B, `limb back ${extra}`, dur) + line('k', 'f', A, B, `limb back ${extra}`, dur);
-  const torso = line('S', 'M', A, B, `limb torso ${extra}`, dur) + line('M', 'P', A, B, `limb torso ${extra}`, dur) + line('S', 'H', A, B, `limb neck ${extra}`, dur);
-  const front = line('S', 'E', A, B, `limb ${extra}`, dur) + line('E', 'W', A, B, `limb ${extra}`, dur) +
-    line('P', 'K', A, B, `limb ${extra}`, dur) + line('K', 'F', A, B, `limb ${extra}`, dur);
-  const head = `<circle class="head ${extra}" r="9" cx="${A.H[0]}" cy="${A.H[1]}">${anim('cx', A.H[0], B.H[0], dur)}${anim('cy', A.H[1], B.H[1], dur)}</circle>`;
-  return back + torso + front + head;
+  const back = seg('P', 'k', A, B, 'pants2', 15, dur) + seg('k', 'f', A, B, 'pants2', 12, dur) + dot('f', A, B, 'shoe2', 6.5, dur) +
+    seg('S', 'e', A, B, 'shirt2', 10, dur) + seg('e', 'w', A, B, 'skin2', 8, dur) + dot('w', A, B, 'skin2', 4.5, dur);
+  const torso = seg('S', 'H', A, B, 'skin', 7, dur) + seg('S', 'M', A, B, 'shirt', 23, dur) + seg('M', 'P', A, B, 'shirt', 21, dur) + dot('P', A, B, 'pants', 10.5, dur);
+  const front = seg('P', 'K', A, B, 'pants', 15, dur) + seg('K', 'F', A, B, 'pants', 12, dur) + dot('F', A, B, 'shoe', 6.5, dur);
+  const head = dot('H', A, B, 'hair', 11, dur) + dot('H', A, B, 'skin-fill', 9.2, dur, 1.6);
+  const arm = seg('S', 'E', A, B, 'shirt', 10, dur) + seg('E', 'W', A, B, 'skin', 8, dur) + dot('W', A, B, 'skin-fill', 4.5, dur);
+  return `<g class="person ${extra}">${back}${torso}${front}${head}${arm}</g>`;
 }
 
 function towelFor(t, A, B, dur) {

@@ -115,6 +115,7 @@ export const BADGES = [
 
 /* ---------- Themes ---------- */
 export const THEMES = [
+  { id: 'morgen', name: 'Frischer Morgen', how: 'Start', level: 1 },
   { id: 'neon', name: 'Neon', how: 'Start', level: 1 },
   { id: 'lava', name: 'Lava', how: 'Level 3', level: 3 },
   { id: 'ozean', name: 'Ozean', how: 'Level 5', level: 5 },

@@ -49,7 +49,7 @@ function confetti(n = 160) {
   c.className = 'confetti'; document.body.appendChild(c);
   const g = c.getContext('2d'); const dpr = devicePixelRatio || 1;
   c.width = innerWidth * dpr; c.height = innerHeight * dpr; g.scale(dpr, dpr);
-  const colors = ['#c6ff00', '#ff3d7f', '#22d3ee', '#ffd166', '#a78bfa', '#ffffff'];
+  const colors = ['#ffd23f', '#ff6b6b', '#4cc9f0', '#4ade80', '#b18cff', '#ffffff'];
   const P = Array.from({ length: n }, () => ({
     x: innerWidth / 2 + (Math.random() - 0.5) * 80, y: innerHeight * 0.35,
     vx: (Math.random() - 0.5) * 12, vy: -Math.random() * 14 - 4, r: Math.random() * 6 + 3,
@@ -941,7 +941,7 @@ const MORE_PAGES = {
       <p>Seitliche Knieschmerzen nach langem Sitzen sollte sich ein Profi einmal ansehen.</p></div>
       <div class="card"><h3>Phil Fit</h3><p>${EXERCISES.length} Übungen · ${countLines()} Coach-Sprüche · 12-Wochen-Plan</p>
       <p>Keine Server, kein Konto. Alle Daten und Fotos bleiben auf diesem Gerät.</p>
-      <p><b>App-Version: 5</b></p>
+      <p><b>App-Version: 6</b></p>
       <p class="muted small">Gestartet am ${S.startDate ? fmtDate(S.startDate) + S.startDate.slice(0, 4) : '–'}</p></div>`;
     onBack();
   },
