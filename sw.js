@@ -3,7 +3,7 @@
    Bei jeder Änderung an den Dateien VERSION hochzählen,
    damit iPhones die neue Version laden.
    ========================================================= */
-const VERSION = 'phil-fit-v4';
+const VERSION = 'phil-fit-v5';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/style.css',
   './js/app.js', './js/db.js', './js/audio.js', './js/state.js', './js/plan.js', './js/workout.js',
@@ -12,8 +12,11 @@ const FILES = [
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 
+// Beim Installieren alle Dateien frisch vom Server holen (am Browser-Zwischenspeicher vorbei)
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION)
+    .then(c => Promise.all(FILES.map(f => fetch(new Request(f, { cache: 'reload' })).then(r => { if (r.ok) return c.put(f, r); }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -22,16 +25,13 @@ self.addEventListener('activate', e => {
     .then(() => self.clients.claim()));
 });
 
-// Erst Cache, dann Netz (und Cache aktualisieren)
+// Erst Netz (immer aktuell), offline aus dem Cache
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
-  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(hit => {
-    const net = fetch(e.request).then(res => {
-      if (res.ok && new URL(e.request.url).origin === location.origin) {
-        const copy = res.clone(); caches.open(VERSION).then(c => c.put(e.request, copy));
-      }
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  e.respondWith(
+    fetch(e.request, { cache: 'no-cache' }).then(res => {
+      if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(e.request, copy)); }
       return res;
-    }).catch(() => hit);
-    return hit || net;
-  }));
+    }).catch(() => caches.match(e.request, { ignoreSearch: true }))
+  );
 });

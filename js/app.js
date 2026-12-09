@@ -941,6 +941,7 @@ const MORE_PAGES = {
       <p>Seitliche Knieschmerzen nach langem Sitzen sollte sich ein Profi einmal ansehen.</p></div>
       <div class="card"><h3>Phil Fit</h3><p>${EXERCISES.length} Übungen · ${countLines()} Coach-Sprüche · 12-Wochen-Plan</p>
       <p>Keine Server, kein Konto. Alle Daten und Fotos bleiben auf diesem Gerät.</p>
+      <p><b>App-Version: 5</b></p>
       <p class="muted small">Gestartet am ${S.startDate ? fmtDate(S.startDate) + S.startDate.slice(0, 4) : '–'}</p></div>`;
     onBack();
   },
