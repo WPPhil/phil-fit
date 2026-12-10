@@ -116,7 +116,7 @@ export function runWorkout(root, session, cb, resumeAt = -1) {
   /* ---------- Bereitmachen (= Pause mit Vorschau) ---------- */
   function prep(step, secs, prevStep, label) {
     const it = step.it; const ex = EX[it.id];
-    const adjust = prevStep && prevStep.kind === 'work' && prevStep.it.unit === 'reps' && prevStep.it.done.length;
+    const adjust = false;
     const pit = prevStep && prevStep.it;
     const target = it.unit === 'sec' ? `${it.target} Sek.` : `${it.target} Wdh.`;
     const title = label || (prevStep ? 'Pause' : 'Mach dich bereit');
@@ -230,10 +230,13 @@ export function runWorkout(root, session, cb, resumeAt = -1) {
 
     function end() {
       if (finished) return; finished = true; clear();
-      it.done.push(it.target);
       sfx('done'); buzz([30, 40, 30]);
       const r = it.section === 'main' || (q[pos + 1] && q[pos + 1].kind === 'boss') ? session.rest : 8;
-      goTo(pos + 1, r, step);
+      if (it.unit !== 'reps') { it.done.push(it.target); return goTo(pos + 1, r, step); }
+      // Wiederholungen: nach dem Satz selbst angeben, die App lernt daraus
+      askCount(`Wie viele ${ex.name} hast du geschafft?`, it.target, `Ziel: ${it.target}${it.side ? ' pro Seite' : ''}`, n => {
+        it.done.push(n); goTo(pos + 1, r, step);
+      });
     }
 
     countIn(runSide);
@@ -248,7 +251,7 @@ export function runWorkout(root, session, cb, resumeAt = -1) {
   /* ---------- Boss-Kampf ---------- */
   function boss() {
     const b = session.boss; const ex = EX[b.exId];
-    let hp = b.target; let value = 0; let done = false;
+    let hp = b.target; let value = 0; let done = false; let bossAsk = null;
     const unitLabel = b.mode === 'hold' ? 'Sekunden halten' : 'Wiederholungen in 60 s';
     root.innerHTML = `${header('Boss-Kampf')}
       <div class="w-body boss">
@@ -290,12 +293,14 @@ export function runWorkout(root, session, cb, resumeAt = -1) {
             timer(3600, () => { value++; const el = root.querySelector('#bc'); if (el) el.textContent = value; setHp(); }, () => {});
             value = -1;
           } else {
-            root.querySelector('.w-actions').innerHTML = '<button class="btn primary huge" data-a="brep">+1 Wiederholung</button>';
-            timer(60, left => { root.querySelector('#bc').textContent = left; if (left <= 3 && left > 0) sfx('tick'); }, () => { if (!done) lose(); });
+            root.querySelector('.w-actions').innerHTML = '<button class="btn big" data-a="bearly">Früher fertig</button>';
+            const askBoss = () => askCount('Wie viele hast du geschafft?', b.target, `Boss-Ziel: ${b.target}`, n => { value = n; setHp(); if (!done) lose(); });
+            bossAsk = askBoss;
+            timer(60, left => { root.querySelector('#bc').textContent = left; if (left <= 3 && left > 0) sfx('tick'); }, () => { sfx('done'); say('Zeit! Wie viele hast du geschafft?'); askBoss(); });
           }
         });
       }
-      if (a === 'brep' && !done) { value++; sfx('rep'); buzz(15); setHp(); }
+      if (a === 'bearly' && !done && bossAsk) { clear(); bossAsk(); }
       if (a === 'bstop' && !done) lose();
       if (a === 'bnext') next();
       common(a);
@@ -316,17 +321,17 @@ export function runWorkout(root, session, cb, resumeAt = -1) {
         </div>`;
       root.onclick = e => {
         const v = e.target.closest('[data-v]')?.dataset.v;
-        if (v) { session.test.pushVariant = v; tapCounter(EX[v], 'Test 1/3', null, n => { session.test.push = n; step.it.done.push(n); next(); }); }
+        if (v) { session.test.pushVariant = v; maxTest(EX[v], 'Test 1/3', null, 'So viele saubere Wiederholungen wie möglich. Tippe auf „Fertig", wenn nichts mehr geht.', 10, n => { session.test.push = n; step.it.done.push(n); next(); }); }
         common(e.target.closest('[data-a]')?.dataset.a);
       };
     }
     if (id === 'test_squat') {
-      tapCounter(EX.kniebeuge, 'Test 2/3: Kniebeuge', 60, n => {
+      maxTest(EX.kniebeuge, 'Test 2/3: Kniebeuge', 60, 'So viele wie möglich in 60 Sekunden. Nur so tief, wie es schmerzfrei geht. Stuhl hinter dir.', 15, n => {
         session.test.squat = n; step.it.done.push(n);
         root.innerHTML = `${header('Test 2/3')}<div class="w-body"><h2>Hat das Knie dabei wehgetan?</h2></div>
           <div class="w-actions col"><button class="btn big" data-v="1">Ja</button><button class="btn primary big" data-v="0">Nein</button></div>`;
         root.onclick = e => { const v = e.target.closest('[data-v]')?.dataset.v; if (v != null) { session.test.squatPain = v === '1'; next(); } common(e.target.closest('[data-a]')?.dataset.a); };
-      }, 'Nur so tief, wie es schmerzfrei geht. Stuhl hinter dir.');
+      });
     }
     if (id === 'test_plank') {
       const ex = EX.plank;
@@ -353,36 +358,55 @@ export function runWorkout(root, session, cb, resumeAt = -1) {
     }
   }
 
-  /** Zähler zum Antippen pro Wiederholung, optional mit Zeitlimit */
-  function tapCounter(ex, label, limit, onEnd, hint = 'Tippe nach jeder Wiederholung auf den großen Knopf.') {
-    let n = 0; let running = !limit;
+  /**
+   * Maximaltest: Start → 3 Signaltöne → üben (optional mit Zeitlimit) →
+   * danach die geschaffte Anzahl eintragen.
+   */
+  function maxTest(ex, label, limit, hint, guess, onEnd) {
     root.innerHTML = `${header(label)}
       <div class="w-body"><div class="w-fig">${figureSVG(ex.fig)}</div><h2>${ex.name}</h2>
       <p class="muted">${hint}</p>
-      ${limit ? `<div class="muted" id="tl">${limit} s</div>` : ''}
-      <div class="big-count" id="tc">0</div><button class="btn info-btn" data-a="info">ⓘ So geht's</button></div>
-      <div class="w-actions col">
-        <button class="btn primary huge" data-a="tap">${limit ? 'Start' : '+1'}</button>
-        <button class="btn ghost-btn" data-a="tend">Fertig</button>
-      </div>`;
-    const stop = () => { clear(); sfx('done'); onEnd(n); };
+      <div class="big-count" id="tl">${limit ? limit : '0'}</div><button class="btn info-btn" data-a="info">ⓘ So geht's</button></div>
+      <div class="w-actions"><button class="btn primary huge" data-a="tstart">Start</button></div>`;
+    let running = false; let secs = 0;
+    const ask = () => { clear(); askCount('Wie viele hast du geschafft?', guess, limit ? 'in 60 Sekunden' : 'saubere Wiederholungen', onEnd); };
     root.onclick = e => {
       const a = e.target.closest('[data-a]')?.dataset.a;
       if (a === 'info') openInfo(ex);
-      if (a === 'tap') {
-        if (!running) {
-          if (root.querySelector('.count-in')) return;
-          const btn = e.target.closest('button');
-          countIn(() => {
-            running = true; btn.textContent = '+1';
-            timer(limit, left => { const el = root.querySelector('#tl'); if (el) el.textContent = `${left} s`; if (left <= 3 && left > 0) sfx('tick'); }, stop);
-          });
-          return;
-        }
-        n++; root.querySelector('#tc').textContent = n; sfx('rep'); buzz(15);
+      if (a === 'tstart' && !running) {
+        running = true; root.querySelector('.w-actions').innerHTML = '';
+        countIn(() => {
+          say('Los!');
+          root.querySelector('.w-actions').innerHTML = '<button class="btn primary huge" data-a="tend">Fertig</button>';
+          if (limit) timer(limit, left => { const el = root.querySelector('#tl'); if (el) el.textContent = left; if (left <= 3 && left > 0) sfx('tick'); }, () => { sfx('done'); say('Zeit! Wie viele hast du geschafft?'); ask(); });
+          else timer(3600, () => { secs++; const el = root.querySelector('#tl'); if (el) el.textContent = Math.max(0, secs - 1); }, () => {});
+        });
       }
-      if (a === 'tend') stop();
+      if (a === 'tend' && running) { sfx('done'); ask(); }
       common(a);
+    };
+  }
+
+  /** Abfrage: Wie viele Wiederholungen geschafft? Große Knöpfe, Vorschlag vorausgewählt */
+  function askCount(title, initial, sub, onDone) {
+    clear();
+    let n = Math.max(0, initial);
+    const ov = document.createElement('div');
+    ov.className = 'ask-ov';
+    const chips = [...new Set([initial - 3, initial - 2, initial - 1, initial, initial + 1, initial + 2, initial + 3].filter(x => x >= 0))];
+    ov.innerHTML = `<b>${title}</b><small>${sub}</small>
+      <div class="ask-row"><button class="round big-round" data-c="-1">−</button><span id="askn">${n}</span><button class="round big-round" data-c="1">+</button></div>
+      <div class="ask-chips">${chips.map(c => `<button class="chip-btn ${c === n ? 'active' : ''}" data-v="${c}">${c}</button>`).join('')}</div>
+      <button class="btn primary huge" data-ok="1">Speichern ✓</button>`;
+    root.appendChild(ov);
+    say(title);
+    const upd = () => { ov.querySelector('#askn').textContent = n; ov.querySelectorAll('[data-v]').forEach(b => b.classList.toggle('active', +b.dataset.v === n)); };
+    ov.onclick = e => {
+      e.stopPropagation();
+      const c = e.target.closest('[data-c]')?.dataset.c; const v = e.target.closest('[data-v]')?.dataset.v;
+      if (c) { n = Math.max(0, n + +c); sfx('tap'); buzz(10); upd(); }
+      if (v != null) { n = +v; sfx('tap'); upd(); }
+      if (e.target.closest('[data-ok]')) { ov.remove(); sfx('done'); onDone(n); }
     };
   }
 
@@ -430,7 +454,7 @@ export function runWorkout(root, session, cb, resumeAt = -1) {
 export function infoSheet(ex, onClose) {
   const d = document.createElement('div');
   d.className = 'sheet-bg';
-  d.innerHTML = `<div class="sheet scroll">${exerciseDetail(ex)}<button class="btn primary big" data-x="1">Alles klar, weiter</button></div>`;
+  d.innerHTML = `<div class="sheet scroll"><div class="sheet-top"><button class="icon-btn" data-x="1" aria-label="Schließen">✕</button></div>${exerciseDetail(ex)}<button class="btn primary big" data-x="1">Alles klar, weiter</button></div>`;
   document.body.appendChild(d);
   d.onclick = e => {
     if (e.target === d || e.target.closest('[data-x]')) { d.remove(); onClose && onClose(); }

@@ -182,6 +182,8 @@ export function progress(session, feedback) {
     if (achieved >= it.target) delta = feedback === 'leicht' ? (reps ? 2 : 5) : feedback === 'okay' ? (reps ? 1 : 3) : 0;
     else if (achieved < it.target * 0.8 || feedback === 'hart') delta = reps ? -1 : -3;
     st.val = Math.max(reps ? 4 : 10, st.val + delta);
+    // Mehr geschafft als vorgegeben? Dann lernt die App das neue Niveau direkt
+    if (reps && achieved > it.target && feedback !== 'hart') st.val = Math.max(st.val, Math.round(achieved));
     const ladder = FAMILIES[it.fam];
     if (st.val >= CAP[it.unit] && st.lvl < ladder.length - 1) {
       st.lvl++;
